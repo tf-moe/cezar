@@ -11,11 +11,13 @@ import {
   graphToSteps,
   isTerminalAgent,
   loopBodyIds,
+  nodeToStep,
   parseVerdict,
   portsOfNode,
   renderNodeRefs,
   stripVerdictMarker,
   workflowGraphFileSchema,
+  workflowGraphSchema,
   type WorkflowGraph,
 } from './graph.ts';
 
@@ -205,6 +207,20 @@ describe('helpers', () => {
       edges: [{ from: 'start', to: 'a' }],
     };
     expect(isTerminalAgent(tail, 'a')).toBe(true);
+  });
+
+  it('an agent node keeps its reasoningEffort through the schema, nodeToStep and compileV1', () => {
+    const parsed = workflowGraphSchema.parse({
+      nodes: [{ id: 'start', type: 'start' }, { id: 'a', type: 'agent', prompt: 'x', runner: 'codex', reasoningEffort: 'high' }],
+      edges: [{ from: 'start', to: 'a' }],
+    });
+    const agent = parsed.nodes[1]!;
+    expect(agent).toMatchObject({ reasoningEffort: 'high' });
+    expect(agent.type === 'agent' && nodeToStep(agent).reasoningEffort).toBe('high');
+    // A v1 step's effort survives being opened and saved as a graph.
+    const compiled = workflowGraphSchema.parse(compileV1([{ id: 's', prompt: 'x', reasoningEffort: 'low' }]));
+    expect(compiled.nodes.find((n) => n.id === 's')).toMatchObject({ reasoningEffort: 'low' });
+    expect(workflowGraphSchema.safeParse({ nodes: [{ id: 'a', type: 'agent', reasoningEffort: ' ' }], edges: [] }).success).toBe(false);
   });
 
   it('the file schema requires version 2 and rejects dotted node ids', () => {

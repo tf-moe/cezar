@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunStore } from '../runs/store.ts';
-import { graphToSteps, type WorkflowGraph } from './graph.ts';
+import { graphToSteps, workflowGraphSchema, type WorkflowGraph } from './graph.ts';
 import { loadWorkflows } from './load.ts';
 import { MISSING_SESSION_NOTE } from './resume-fallback.ts';
 import { RunManager } from './run.ts';
@@ -113,6 +113,29 @@ describe('graph workflows run through RunManager', () => {
         'tests.pass->ok',
       ],
     });
+  }, 30_000);
+
+  it('runs an agent node at its own reasoningEffort, the others at the task\'s', async () => {
+    const graph = workflowGraphSchema.parse({
+      nodes: [
+        { id: 'start', type: 'start' },
+        { id: 'plan', type: 'agent', prompt: '{{task}}', reasoningEffort: 'high' },
+        { id: 'build', type: 'agent', prompt: 'build it' },
+        { id: 'verify', type: 'check', command: 'true' },
+        { id: 'ok', type: 'end', status: 'success' },
+      ],
+      edges: [
+        { from: 'start', to: 'plan' },
+        { from: 'plan.done', to: 'build' },
+        { from: 'build.done', to: 'verify' },
+        { from: 'verify.pass', to: 'ok' },
+      ],
+    });
+    const record = manager.startRun(def(graph), { task: 'plan then build', worktree: false, reasoningEffort: 'low' });
+    const final = await settle(record.id);
+
+    expect(final.status).not.toBe('failed');
+    expect(final.steps.filter((s) => s.id !== 'verify').map((s) => [s.id, s.reasoningEffort])).toEqual([['plan', 'high'], ['build', 'low']]);
   }, 30_000);
 
   it('fails the run when the loop is exhausted', async () => {
